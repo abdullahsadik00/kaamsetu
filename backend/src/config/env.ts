@@ -47,14 +47,25 @@ export const EnvSchema = z.object({
 
 export type Env = z.infer<typeof EnvSchema>;
 
+/**
+ * Needed on the live server (D-046): without them errors go unseen, and Help
+ * and Pay on WhatsApp have nowhere to send people.
+ */
+const REQUIRED_IN_PRODUCTION = ['SENTRY_DSN', 'SUPPORT_EMAIL', 'SUPPORT_WHATSAPP'] as const;
+
 /** Used by ConfigModule: the app refuses to start with missing or invalid configuration. */
 export function validateEnv(raw: Record<string, unknown>): Env {
   const result = EnvSchema.safeParse(raw);
-  if (!result.success) {
-    const problems = result.error.issues
-      .map((i) => `  - ${i.path.join('.') || '(root)'}: ${i.message}`)
-      .join('\n');
-    throw new Error(`Invalid configuration. Check backend/.env:\n${problems}`);
+  const problems = result.success
+    ? []
+    : result.error.issues.map((i) => `${i.path.join('.') || '(root)'}: ${i.message}`);
+  if (result.success && result.data.NODE_ENV === 'production') {
+    for (const key of REQUIRED_IN_PRODUCTION) {
+      if (!result.data[key]) problems.push(`${key}: required in production`);
+    }
+  }
+  if (!result.success || problems.length) {
+    throw new Error(`Invalid configuration. Check backend/.env:\n${problems.map((p) => `  - ${p}`).join('\n')}`);
   }
   return result.data;
 }

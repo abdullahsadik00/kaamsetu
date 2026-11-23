@@ -16,8 +16,17 @@ import {
 } from '../src/generated/prisma/client.js';
 import { issueInvite } from './invite-tools.js';
 
-if (process.env.NODE_ENV === 'production') {
-  console.error('Refusing to seed demo data in production.');
+// Demo data only on a local or CI database: never on the live server,
+// whatever NODE_ENV says on this PC (D-046).
+const dbHost = (() => {
+  try {
+    return new URL(process.env.DATABASE_URL ?? '').hostname;
+  } catch {
+    return '';
+  }
+})();
+if (['staging', 'production'].includes(process.env.NODE_ENV ?? '') || !['localhost', '127.0.0.1', '[::1]'].includes(dbHost)) {
+  console.error(`Refusing to seed demo data: only for a local database (this one is "${dbHost || 'unknown'}").`);
   process.exit(1);
 }
 

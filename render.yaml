@@ -1,4 +1,6 @@
-# Render Blueprint for KaamSetu staging (T3.10, D-026). Free plan.
+# Render Blueprint for the KaamSetu live server (T3.10, D-026). Free plan:
+# this is production while KaamSetu runs on free tiers (D-046). The service
+# keeps its old "staging" name so its address, built into the apps, stays.
 # Secrets are never in this file: Render generates JWT_ACCESS_SECRET, and
 # DATABASE_URL and OTP_HASH_SECRET are entered in the dashboard (sync: false).
 services:
@@ -18,8 +20,10 @@ services:
     envVars:
       - key: NODE_VERSION
         value: "24"
+      # The server refuses to start in production without SENTRY_DSN,
+      # SUPPORT_EMAIL and SUPPORT_WHATSAPP (set in the dashboard).
       - key: NODE_ENV
-        value: staging
+        value: production
       - key: LOG_FORMAT
         value: json
       # Render's proxy appends one X-Forwarded-For hop (docs/13 §2).
@@ -44,4 +48,7 @@ services:
         sync: false
       # Sentry DSN for server error reports; set in the dashboard.
       - key: SENTRY_DSN
+        sync: false
+      # WhatsApp number for Help and Pay on WhatsApp (GET /support); dashboard.
+      - key: SUPPORT_WHATSAPP
         sync: false

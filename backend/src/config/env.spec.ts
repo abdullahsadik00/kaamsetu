@@ -7,6 +7,14 @@ const SECRETS = {
 };
 
 describe('validateEnv', () => {
+  it('production needs Sentry and the support contacts (D-046)', () => {
+    const prod = { DATABASE_URL: DB, ...SECRETS, NODE_ENV: 'production' };
+    expect(() => validateEnv(prod)).toThrow(/SENTRY_DSN: required in production[\s\S]*SUPPORT_EMAIL[\s\S]*SUPPORT_WHATSAPP/);
+    const full = { ...prod, SENTRY_DSN: 'https://k@o1.ingest.sentry.io/1', SUPPORT_EMAIL: 'help@example.com', SUPPORT_WHATSAPP: '9876501234' };
+    expect(validateEnv(full).NODE_ENV).toBe('production');
+    expect(validateEnv({ DATABASE_URL: DB, ...SECRETS, NODE_ENV: 'staging' }).NODE_ENV).toBe('staging');
+  });
+
   it('applies defaults', () => {
     expect(validateEnv({ DATABASE_URL: DB, ...SECRETS })).toEqual({
       NODE_ENV: 'development',
