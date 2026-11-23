@@ -1,15 +1,15 @@
 # 13 — KaamSetu Deployment, Operations and Release Management
 
 > **Source of truth for:** environments, CI/CD, hosting, monitoring, backups, and how releases are made.
-> **Status (20 Nov 2026):** pilot staging hosting decided (D-026): Render free web service (Singapore) + Supabase free PostgreSQL (Mumbai), defined in `render.yaml`; nightly encrypted backup in `.github/workflows/backup-staging.yml`; uptime ping from an external monitor. App builds run on EAS (`mobile/eas.json`; local Windows builds hit the 260-character path limit). Production hosting is still open (Q-09).
+> **Status (20 Nov 2026):** pilot staging hosting decided (D-026): Render free web service (Singapore) + Supabase free PostgreSQL (Mumbai), defined in `render.yaml`; nightly encrypted backup in `.github/workflows/backup-staging.yml`; uptime ping from an external monitor. App builds run on EAS (`mobile/eas.json`; local Windows builds hit the 260-character path limit). **23 Nov 2026 (D-046):** that free setup is now production until KaamSetu earns; there is no separate always-on staging.
 
 ## 1. Environments
 
 | Environment | Purpose | Data | When needed |
 |---|---|---|---|
 | development | Your PC. Local PostgreSQL (or Docker), Expo dev build | Synthetic seed | Phase 3 (PostgreSQL install pending, Q-02) |
-| staging | Production-like; test builds for you and pilot testers | Synthetic + test accounts | Before the first technician uses a build (M6) |
-| production | Pilot business, then paying tenants | Real | Pilot start (M9) |
+| staging | Production-like; test builds for you and pilot testers | Synthetic + test accounts | **Not kept while on free tiers (D-046)**: local + CI instead; comes back with paid hosting |
+| production | Pilot business, then paying tenants | Real | The free Render + Supabase server (D-046) |
 
 ## 2. Hosting
 
@@ -24,7 +24,13 @@
 | Files | Cloudflare R2 free (10 GB) | Added with photos (T4.8) |
 | App builds | EAS Build, `preview` profile (APK pointing at staging) | Same EAS signing key as development builds |
 
-### Production (proposal, decide before paying customers: Q-09)
+### Production on free tiers (D-046, 23 Nov 2026)
+
+The pilot setup above, with `NODE_ENV=production` (the server will not start without `SENTRY_DSN`, `SUPPORT_EMAIL`, `SUPPORT_WHATSAPP`). Address unchanged. Limits to watch: Render 750 free hours a month for the whole workspace (one always-awake service uses ~744, so never add a second awake free service), Supabase 500 MB (backup run fails at 400 MB), Supabase pauses after a week without activity (the app and nightly backup keep it active).
+
+**Move to paid** at the first of: first paying business, database ≥ 400 MB, Render hours or sleeping causing trouble, more than about 3 businesses using it daily. Shortlist: DigitalOcean Bangalore (App Platform + managed Postgres with point-in-time recovery, ~₹1,700/month), Render paid + Supabase Pro (~₹2,700/month, API stays in Singapore), AWS Lightsail Mumbai (we run the server). Steps: `RUNBOOK.md` §10.
+
+### Production when paid (proposal: Q-09 paid part)
 
 Criteria: Indian or nearby region, managed PostgreSQL with automated backups and point-in-time recovery, low fixed cost for a solo developer, simple deploys.
 
@@ -49,6 +55,8 @@ Phase 3 foundation (task T3.9). **Implemented 19 Nov 2026** in `.github/workflow
 
 ## 4. Monitoring and alerts
 
+**Free phase (D-046):** UptimeRobot every 5 min with push to the phone, Sentry alerts (app or email), GitHub notifications for failed workflows (backup, database size ≥ 400 MB, near-empty dump), Render email on failed deploy. Setup: `RUNBOOK.md` §9. Targets below apply once paid.
+
 - Uptime check on `/health` every minute; alert on 2 failures.
 - Error tracking for API and app (Sentry or equivalent).
 - Alerts to your phone for: API down, error spike, failed backup, DB storage > 80 %.
@@ -56,7 +64,7 @@ Phase 3 foundation (task T3.9). **Implemented 19 Nov 2026** in `.github/workflow
 
 ## 5. Backup and recovery
 
-**Pilot staging (20 Nov 2026):** nightly `backup-staging.yml` (02:00 IST) dumps the `public` schema, encrypts it with `STAGING_BACKUP_PASSPHRASE` and keeps it 14 days. `restore-test.yml` restores the newest one into a clean PostgreSQL 17 and checks migrations and row counts (first run: 5 s). To restore for real: download the artifact, `gpg -d <file>.dump.gpg > db.dump`, then `pg_restore --clean --no-owner --schema=public -d "<target URL>" db.dump`. Without the passphrase (in your password manager) the backups cannot be opened. There is no point-in-time recovery on the free plan: at most one day of data can be lost.
+**Pilot staging (20 Nov 2026):** nightly `backup-staging.yml` (02:00 IST) dumps the `public` schema, encrypts it with `STAGING_BACKUP_PASSPHRASE` and keeps it 30 days (14 until D-046); the run also fails when the dump is almost empty or the database is ≥ 400 MB. `restore-test.yml` restores the newest one into a clean PostgreSQL 17 and checks migrations and row counts (first run: 5 s). To restore for real: download the artifact, `gpg -d <file>.dump.gpg > db.dump`, then `pg_restore --clean --no-owner --schema=public -d "<target URL>" db.dump`. Without the passphrase (in your password manager) the backups cannot be opened. There is no point-in-time recovery on the free plan: at most one day of data can be lost.
 
 ### Setting up the pilot business (until T4.1/T4.2)
 

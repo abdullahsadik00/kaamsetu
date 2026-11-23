@@ -1,6 +1,6 @@
 # Runbook
 
-What to do when something needs doing or goes wrong (doc 13 §7). Setting up and training a new pilot business: `docs/PILOT_GUIDE.md`. Written for the pilot staging setup (Render, Supabase, GitHub Actions). Update it when production is chosen (Q-09).
+What to do when something needs doing or goes wrong (doc 13 §7). Setting up and training a new pilot business: `docs/PILOT_GUIDE.md`. Written for the live server on free tiers (D-046): Render `kaamsetu-api-staging` (the old name stays so the address does not change) and Supabase, with GitHub Actions. It **is production**: real businesses' data. There is no separate staging, so run the tests before pushing (§1).
 
 Commands run from `app/backend` in PowerShell. Where a command needs the database, set these in that window only, copied from Render › kaamsetu-api-staging › Environment:
 
@@ -13,7 +13,7 @@ Each `npm run pilot` command prints the target database first and changes nothin
 
 ## 1. Deploy
 
-1. Merge to `main` and push. CI must be green (backend, mobile).
+1. Before pushing: backend `npx vitest run` and `npx vitest run --config vitest.config.e2e.ts`, mobile `npx jest` and `npx tsc --noEmit`. Pushing to `main` goes **straight to the live server**. CI must be green too.
 2. Render deploys `main` by itself. The start command runs `prisma migrate deploy` first, so new tables exist before the new code answers.
 3. Check: open `https://kaamsetu-api-staging-0368.onrender.com/health`. It should show `"status":"ok"` and `"database":"up"`.
 4. App: build an APK with `eas build --profile preview --platform android` (from `app/mobile`) and send the link to the testers. A server change alone needs no new APK.
@@ -31,7 +31,7 @@ Rule (doc 13 §6): the server must keep working with the **previous** app versio
 
 ## 3. Restore a backup
 
-Backups: nightly GitHub Actions run `backup-staging.yml`, encrypted, kept 14 days. You lose at most one day.
+Backups: nightly GitHub Actions run `backup-staging.yml` ("Backup live database"), encrypted, kept 30 days. You lose at most one day.
 
 1. GitHub › Actions › backup-staging › the newest green run › download the artifact.
 2. `gpg -d <file>.dump.gpg > db.dump` (passphrase in your password manager).
@@ -103,6 +103,23 @@ Signs: someone has data they should not, an unknown sign-in, a leaked `.env` or 
 ## 8. Owner asks for their data
 
 `npm run pilot -- export --business-phone <business mobile> --out export.json` writes everything the business entered (no login data). Send the file to the owner only (their registered email or WhatsApp), then delete your copy: it holds their customers' personal data.
+
+## 9. Alerts to your phone (set up once, T6.1)
+
+1. **Server down:** install the UptimeRobot app, sign in, open the `/health` monitor › Alert contacts › turn on **push notifications** for the app. Test: pause and resume the monitor, or ask Claude for a test.
+2. **Errors:** install the Sentry app (or use email). In Sentry, for the server and the app project: Alerts › Create alert › Issues › "A new issue is created" and a second one "Number of errors > 10 in 1 hour"; action: notify you.
+3. **Backup failed, database near full, empty backup:** install the GitHub app › Settings › Notifications › Actions: on, "only failed workflows". The nightly backup run fails for all three.
+4. **Deploy failed:** Render › Account settings › Notifications: email on failed deploys.
+5. Check once: `SENTRY_DSN`, `SUPPORT_EMAIL` and `SUPPORT_WHATSAPP` are set in Render › Environment. Since D-046 the server refuses to start without them (a deploy then fails and keeps the old version running).
+
+When an alert comes: server down → open `/health` and Render › Logs (§1, §2); backup failed → open the run, the error says which check; database ≥ 400 MB → plan §10 this month.
+
+## 10. Free-tier limits and moving to paid hosting
+
+- **Render:** 750 free hours a month for the whole workspace; this one awake service uses about 744. Never add a second always-on free service: when the hours run out Render stops **all** free services until the month ends. If the keep-alive ping stops, the server sleeps after 15 min and the first request takes up to a minute.
+- **Supabase:** 500 MB; pauses after a week with too little activity (resume it in the Supabase dashboard; the nightly backup fails if it is paused).
+- **Move** (D-046) at the first of: first paying business, database ≥ 400 MB, Render hours or sleeping causing trouble, more than about 3 businesses using it daily.
+- **How:** create the paid database and server (shortlist in doc 13 §2), set the same environment variables, restore the newest backup into the new database (§3), point the new server at it, check `/health` and sign in on a phone. Keep the old address answering (or redirect) until a new APK with the new `EXPO_PUBLIC_API_URL` (eas.json `production` profile) is on every phone. Update `STAGING_BACKUP_DATABASE_URL`, this runbook and doc 13.
 
 ## Monthly
 

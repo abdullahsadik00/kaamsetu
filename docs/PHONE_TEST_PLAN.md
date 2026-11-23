@@ -78,6 +78,7 @@ Statuses: **Passed**, **Pending** (built, run it), **Failed**, **Blocked**, **No
 | TP-47 | 4 Owner, technician | Help: WhatsApp support, privacy, terms | T7.3 | Pending | | Needs the new APK; set `SUPPORT_WHATSAPP` on Render first |
 | TP-48 | 4 Owner, technician | Free trial days left | T7.1 | Pending | | Needs the new APK (built after 22 Nov evening) |
 | TP-49 | 4 Owner | Owner does field work (solo technician) | T7.4 | Pending | | Needs a new APK (built after 23 Nov) and the backend on staging |
+| TP-52 | Sadik | Alerts reach the phone | T6.1 (D-046) | Pending | | After RUNBOOK §9 setup |
 | TP-51 | 4 Owner, technician | Plan & payment, grace days and view-only | T7.1 (D-045) | Pending | | Needs a new APK, the backend on staging and a test business you can let expire (not the pilot) |
 | TP-50 | 4 Owner | Business type: solo, then crew, then several teams | T7.6 | Pending | | Needs a new APK (built after 23 Nov), the backend on staging and a spare Google account with no business |
 | TP-39b | 4 Owner | Updates from teams, bell, job feed | T4.7 (D-037) | Pending | | |
@@ -562,6 +563,15 @@ Before: set `SUPPORT_WHATSAPP` (your number) and `SUPPORT_EMAIL` on Render and r
 - Step 1: "Free trial · N days left" (30 days from when the test business was made, if it was made in the app).
 - Step 2: the days left match the new date.
 - Step 3: no trial line for staff.
+
+### TP-52 Alerts reach the phone
+1. Do RUNBOOK §9 steps 1–4.
+2. UptimeRobot: pause the `/health` monitor for a minute, then resume it (or set a test alert).
+3. GitHub › Actions › Backup live database › **Run workflow**.
+
+**Expected**
+- Step 2: a push notification on the phone from UptimeRobot.
+- Step 3: the run is green and its summary shows "Database size: N MB of 500 MB". (A failed run would notify the phone through the GitHub app.)
 
 ### TP-51 Plan & payment, grace days and view-only
 Use a test business, never the pilot. On the laptop, `npm run pilot -- extend-trial` moves the trial end; the steps below need it in the past, so ask Claude to set the dates for you if needed.

@@ -2,6 +2,13 @@
 
 Meaningful product, documentation, architecture and implementation changes, newest first. Format loosely follows [Keep a Changelog](https://keepachangelog.com/). App releases will get version headings once the first build ships.
 
+## 2026-11-23 — Production on free tiers (D-046, T6.1)
+
+- The free Render + Supabase server is now **production** (`NODE_ENV=production`), same address. It refuses to start without `SENTRY_DSN`, `SUPPORT_EMAIL` and `SUPPORT_WHATSAPP`; `SUPPORT_WHATSAPP` added to `render.yaml` (set it in the Render dashboard before pushing).
+- Nightly backup kept 30 days; the run fails (GitHub notifies) when the dump is almost empty or the database reaches 400 MB of the free 500 MB. The demo seed now runs only on a local database.
+- `eas.json` `production` profile builds an APK for the live server.
+- Runbook: §9 alerts to your phone (UptimeRobot, Sentry, GitHub, Render), §10 free-tier limits and moving to paid hosting. Phone check TP-52.
+
 ## 2026-11-23 — Plans, grace days and view-only (D-045, T7.1)
 
 - App: **More › Plan & payment** (screen 72): trial days left, paid till, grace days or view-only; Solo ₹299, Crew ₹499, Business ₹1,499 a month or ten months for a year; the plan that fits the business type is picked, smaller ones are greyed; **Pay on WhatsApp** sends the choice to support. Home shows a banner once the plan has ended; More shows the plan line. Refused offline saves say why in words. Hindi and Marathi included (native-speaker review with T3.14). Phone test TP-51.
