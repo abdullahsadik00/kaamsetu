@@ -111,3 +111,38 @@ describe('Owner job page for a solo or crew business (D-044)', () => {
     expect(get.mock.calls.map(([path]) => path)).not.toContain('/teams');
   });
 });
+
+describe('Owner job page, site diary (D-047)', () => {
+  it('an installation shows the Site diary row, and the report shows stopped-at and priced materials', async () => {
+    const done = {
+      ...cancelled,
+      type: 'INSTALLATION',
+      status: 'COMPLETED',
+      cancelReason: null,
+      followUpOfJobId: null,
+      report: {
+        outcome: 'NEEDS_FOLLOW_UP',
+        note: null,
+        work: [],
+        parts: [],
+        stoppedAt: 'Vacuum pending',
+        materials: [{ name: 'Copper pipe', qty: 12.5, unit: 'ft', rate: 15000 }],
+        checks: [],
+      },
+    };
+    jest.spyOn(api, 'get').mockImplementation(((path: string) => Promise.resolve(path.startsWith('/jobs') ? done : [])) as never);
+    await renderScreen(<JobScreen />);
+    await fireEvent.press(await screen.findByRole('button', { name: 'Site diary' }));
+    const { router } = jest.requireMock('expo-router') as { router: { push: jest.Mock } };
+    expect(router.push).toHaveBeenCalledWith({ pathname: '/jobs/[id]/site', params: { id: 'job-1' } });
+    expect(screen.getByText('Vacuum pending')).toBeTruthy();
+    expect(screen.getByText('Copper pipe · 12.5 ft × ₹150/ft = ₹1,875')).toBeTruthy();
+  });
+
+  it('a one-visit service job has no Site diary row', async () => {
+    jest.spyOn(api, 'get').mockImplementation(((path: string) => Promise.resolve(path.startsWith('/jobs') ? cancelled : [])) as never);
+    await renderScreen(<JobScreen />);
+    await screen.findByRole('button', { name: 'WhatsApp' });
+    expect(screen.queryByRole('button', { name: 'Site diary' })).toBeNull();
+  });
+});

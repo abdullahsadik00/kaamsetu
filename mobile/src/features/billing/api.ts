@@ -87,6 +87,8 @@ export type Prefill = {
   items: (ItemInput & { source: 'SERVICE' | 'PART' })[];
   collections: Collection[];
   existingBillId: string | null;
+  /** Visits of this site added up in `items` (D-047); 1 for a one-visit job. */
+  visits?: number;
 };
 
 export type CashRow = {

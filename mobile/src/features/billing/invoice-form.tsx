@@ -169,7 +169,10 @@ function FromJob({ jobId }: { jobId: string }) {
       start={{
         title: t('uiBilling.newBill'),
         subtitle: t('uiBilling.forJob', { name: p.customer.name, n: p.jobNumber }),
-        note: t('uiBilling.prefillNote'),
+        // A site of several visits (D-047): the lines add up all of them.
+        note: [t('uiBilling.prefillNote'), (p.visits ?? 1) > 1 ? t('uiSiteOwner.fromVisits', { count: p.visits }) : null]
+          .filter(Boolean)
+          .join(' '),
         customerId: p.customer.id,
         siteId: p.siteId,
         jobId: p.jobId,

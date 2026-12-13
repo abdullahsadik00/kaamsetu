@@ -81,6 +81,13 @@ export function OwnerMoreScreen() {
           />
         ) : null}
         <ListRow icon="tag-outline" title={t('uiBilling.rateList')} subtitle={t('uiBilling.rateListHint')} onPress={() => router.push('/rates')} divider />
+        <ListRow
+          icon="clipboard-check-outline"
+          title={t('uiSiteOwner.checklists')}
+          subtitle={t('uiSiteOwner.checklistsHint')}
+          onPress={() => router.push('/checklists')}
+          divider
+        />
         <ListRow icon="store-outline" title={t('business.title')} subtitle={t('uiOwner.businessHint')} onPress={() => router.push('/business')} divider />
         {plan ? (
           <ListRow icon="credit-card-outline" title={t('uiPlan.title')} subtitle={planLine(t, plan)} onPress={() => router.push('/plan')} divider />

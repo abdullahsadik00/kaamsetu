@@ -256,6 +256,21 @@ describe('New bill and quotation (T4.10)', () => {
     expect(mockReplace).toHaveBeenCalledWith({ pathname: '/bills/[id]', params: { id: 'bill-9' } });
   });
 
+  it('a bill for a site of several visits says the lines add up all of them (D-047)', async () => {
+    mockParams = { jobId: 'job-9' };
+    routes({ '/bills/prefill': { ...prefill, visits: 3 }, '/organization': business });
+    await renderScreen(<InvoiceFormScreen kind="BILL" />);
+    expect(await screen.findByText(/Added up from 3 visits on this site\./)).toBeTruthy();
+  });
+
+  it('a one-visit job has no visits note', async () => {
+    mockParams = { jobId: 'job-9' };
+    routes({ '/bills/prefill': { ...prefill, visits: 1 }, '/organization': business });
+    await renderScreen(<InvoiceFormScreen kind="BILL" />);
+    expect(await screen.findByText('Filled from the work report. Check and change if needed.')).toBeTruthy();
+    expect(screen.queryByText(/visits on this site/)).toBeNull();
+  });
+
   it('opens the existing bill when the job is already billed', async () => {
     mockParams = { jobId: 'job-9' };
     routes({ '/bills/prefill': { ...prefill, existingBillId: 'bill-1' }, '/organization': business });

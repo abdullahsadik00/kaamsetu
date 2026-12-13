@@ -88,6 +88,9 @@ function RootLayout() {
           <Stack.Screen name="jobs/new" options={{ ...pushed, title: t('uiEnquiry.formTitle') }} />
           <Stack.Screen name="enquiries/[id]" options={{ ...pushed, title: '' }} />
           <Stack.Screen name="jobs/[id]" options={{ ...pushed, title: '' }} />
+          <Stack.Screen name="jobs/[id]/site" options={{ ...pushed, title: t('uiSiteOwner.title') }} />
+          <Stack.Screen name="checklists/index" options={{ ...pushed, title: t('uiSiteOwner.checklists') }} />
+          <Stack.Screen name="checklists/[type]" options={{ ...pushed, title: '' }} />
           <Stack.Screen name="teams/index" options={{ ...pushed, title: t('teams.title') }} />
           <Stack.Screen name="rates" options={{ ...pushed, title: t('uiBilling.rateList') }} />
           <Stack.Screen name="teams/new" options={{ ...pushed, title: t('teams.add') }} />

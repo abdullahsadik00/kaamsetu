@@ -36,6 +36,7 @@ import { colors, radius, space } from '@/theme/tokens';
 
 import { JOB_TYPES, type JobType } from './job-type';
 import { ConfirmDialog, FilterChips, FormSection, HeaderMore, OptionChips, SheetRow } from './parts';
+import { qtyText, SiteDiaryLink } from './site-screen';
 
 // ---------- API (docs/06 §6, D-030) ----------
 
@@ -70,7 +71,12 @@ type Job = JobRow & {
     note: string | null;
     work: { equipmentId: string; work: string[] }[];
     parts: { name: string; qty: number }[];
+    /** Site diary (D-047): where the work stopped, and materials used with their price (paise per unit). */
+    stoppedAt?: string | null;
+    materials?: { name: string; qty: number; unit: string; rate: number }[];
   } | null;
+  /** The visit this one follows up (D-047 site chain). */
+  followUpOfJobId?: string | null;
   collections: { id: string; amount: number; mode: 'CASH' | 'UPI'; status: 'WITH_TEAM' | 'CONFIRMED' }[];
   /** What the team sent about this job, newest first, with refused field work (T4.7). */
   updates?: FeedItem[];
@@ -774,6 +780,8 @@ export function JobScreen() {
           {j.cancelReason ? <Field label={t('jobs.cancelled')} value={j.cancelReason} valueColor={colors.bad} /> : null}
         </Card>
 
+        {j.type === 'INSTALLATION' || j.followUpOfJobId ? <SiteDiaryLink jobId={j.id} /> : null}
+
         {j.report ? (
           <Card>
             <View style={styles.between}>
@@ -781,6 +789,9 @@ export function JobScreen() {
               <Badge label={t(`jobs.outcome.${j.report.outcome}`)} tone={j.report.outcome === 'COMPLETED' ? 'ok' : 'warn'} />
             </View>
             {j.report.note ? <AppText>{j.report.note}</AppText> : null}
+            {j.report.stoppedAt ? (
+              <Field label={t('uiSiteOwner.stoppedAt')} value={j.report.stoppedAt} valueColor={colors.warn} />
+            ) : null}
             {j.report.work.map((w) => {
               const e = j.equipment.find((x) => x.id === w.equipmentId);
               return (
@@ -793,6 +804,17 @@ export function JobScreen() {
             })}
             {j.report.parts.length ? (
               <Field label={t('jobs.parts')} value={j.report.parts.map((p) => `${p.name} × ${p.qty}`).join(', ')} />
+            ) : null}
+            {j.report.materials?.length ? (
+              <Field
+                label={t('uiSiteOwner.materialsSection')}
+                value={j.report.materials
+                  .map(
+                    (m) =>
+                      `${m.name} · ${qtyText(m.qty)} ${m.unit} × ${t('uiSiteOwner.perUnit', { rate: rupees(m.rate), unit: m.unit })} = ${rupees(Math.round(m.qty * m.rate))}`,
+                  )
+                  .join('\n')}
+              />
             ) : null}
             {j.collections.map((c) => (
               <Field
