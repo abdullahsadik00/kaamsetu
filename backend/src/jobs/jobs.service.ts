@@ -150,6 +150,10 @@ export class JobsService {
         note: job.report.note,
         work: job.report.work,
         parts: job.report.parts,
+        // Site diary (D-047).
+        stoppedAt: job.report.stoppedAt,
+        materials: job.report.materials,
+        checks: job.report.checks,
         at: job.report.createdAt,
       },
       // Money with the team until the owner confirms the handover (D-008).

@@ -154,6 +154,11 @@ describe('Site diary: multi-day site across visits (e2e, D-047)', () => {
     );
     expect(site.checklist.filter((s: { done: unknown }) => s.done).map((s: { id: string }) => s.id)).toEqual(['vrf-01', 'vrf-15', 'vrf-25']);
     expect(site.units.map((u: { unitNumber: string }) => u.unitNumber)).toEqual(['IDU-01', 'IDU-02']);
+    const one = (await http().get(`/api/v1/jobs/${first}`).set(owner).expect(200)).body.data;
+    expect(one.report).toMatchObject({
+      stoppedAt: expect.stringContaining('Piping done'),
+      materials: expect.arrayContaining([expect.objectContaining({ name: 'Brazing rod', rate: 5000 })]),
+    });
 
     // Bill from the site: the service amount, material (rate list price when it has one) and parts.
     const pre = (await http().get(`/api/v1/bills/prefill?jobId=${second}`).set(owner).expect(200)).body.data;
