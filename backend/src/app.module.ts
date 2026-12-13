@@ -15,6 +15,7 @@ import { SiteController } from './site/site.controller.js';
 import { SupportController } from './site/support.controller.js';
 import { FieldModule } from './field/field.js';
 import { JobsModule } from './jobs/jobs.controller.js';
+import { SiteDiaryModule } from './jobs/site-diary.js';
 import { TeamsModule } from './teams/teams.controller.js';
 import { UpdatesModule } from './updates/updates.js';
 
@@ -29,6 +30,7 @@ import { UpdatesModule } from './updates/updates.js';
     CustomersModule,
     TeamsModule,
     JobsModule,
+    SiteDiaryModule,
     EnquiriesModule,
     FieldModule,
     BillingModule,

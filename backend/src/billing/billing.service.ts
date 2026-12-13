@@ -5,6 +5,7 @@ import { AppError } from '../common/app-error.js';
 import { audit } from '../common/audit.js';
 import type { Invoice, InvoiceKind, InvoiceStatus, JobType, Prisma } from '../generated/prisma/client.js';
 import { day, fromDate, toDate } from '../jobs/jobs.service.js';
+import { materialTotals, siteChain, type Material } from '../jobs/site-diary.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { requireOrg, scoped } from '../tenancy/tenant.js';
 import { GST_RATES, billLabel, billTotals, payState, remaining } from './money.js';
@@ -270,8 +271,15 @@ export class BillingService {
     if (!customer) throw AppError.notFound('CUSTOMER_NOT_FOUND');
     const org = await this.prisma.organization.findUniqueOrThrow({ where: { id: requireOrg(auth) }, select: { gstBills: true } });
     const gstBill = org.gstBills && customer.gstBills;
-    const existing = await this.prisma.invoice.findFirst({ where: scoped(auth, { billForJobId: job.id }), select: { id: true } });
-    const collections = await this.prisma.cashCollection.findMany({ where: scoped(auth, { jobId: job.id }), orderBy: { createdAt: 'asc' } });
+    const site = await this.siteJobs(this.prisma, auth, job);
+    const existing = await this.prisma.invoice.findFirst({
+      where: scoped(auth, { billForJobId: { in: site.map((j) => j.id) }, status: { not: 'CANCELLED' as const } }),
+      select: { id: true },
+    });
+    const collections = await this.prisma.cashCollection.findMany({
+      where: scoped(auth, { jobId: { in: site.map((j) => j.id) } }),
+      orderBy: { createdAt: 'asc' },
+    });
     return {
       jobId: job.id,
       jobNumber: job.jobNumber,
@@ -279,7 +287,9 @@ export class BillingService {
       customer,
       siteId: job.siteId,
       gstBill,
-      items: this.jobLines(job, gstBill),
+      items: await this.jobLines(this.prisma, auth, job, site, gstBill),
+      /** Visits added up into this bill (site diary, D-047); 1 for a one-visit job. */
+      visits: site.length,
       collections: collections.map((c) => ({ id: c.id, amount: c.amount, mode: c.mode, status: c.status })),
       existingBillId: existing?.id ?? null,
     };
@@ -295,14 +305,19 @@ export class BillingService {
       let gstDefault: boolean | undefined;
       if (input.jobId) {
         const job = await this.completedJob(tx, auth, input.jobId);
-        const already = await tx.invoice.findFirst({ where: scoped(auth, { billForJobId: job.id }), select: { id: true } });
+        // One bill per site: any visit's live bill counts (D-047).
+        const site = await this.siteJobs(tx, auth, job);
+        const already = await tx.invoice.findFirst({
+          where: scoped(auth, { billForJobId: { in: site.map((j) => j.id) }, status: { not: 'CANCELLED' as const } }),
+          select: { id: true },
+        });
         if (already) throw this.alreadyBilled(already.id);
         customerId = job.customerId;
         siteId = job.siteId;
         jobId = job.id;
         if (!items) {
           gstDefault = await this.gstDefault(tx, auth, customerId);
-          items = this.jobLines(job, input.gstBill ?? gstDefault).map(({ description, qty, unitPrice, gstRate }) => ({
+          items = (await this.jobLines(tx, auth, job, site, input.gstBill ?? gstDefault)).map(({ description, qty, unitPrice, gstRate }) => ({
             description,
             qty,
             unitPrice,
@@ -688,20 +703,65 @@ export class BillingService {
     });
   }
 
-  private jobLines(job: { type: JobType; amountToCollect: number | null; report: { parts: Prisma.JsonValue } | null }, gstBill: boolean) {
+  /** The visits of this job's site (one for a plain job), with their reports. */
+  private async siteJobs(db: Prisma.TransactionClient, auth: AuthContext, job: { id: string }) {
+    return siteChain(db, auth, job.id);
+  }
+
+  /**
+   * Bill lines from a finished job or a whole site (D-047): the service at the
+   * amounts to collect, then material with its total (the rate list's price
+   * when the name matches, else the price paid), then parts (rate list or 0).
+   */
+  private async jobLines(
+    db: Prisma.TransactionClient,
+    auth: AuthContext,
+    job: { type: JobType; amountToCollect: number | null; report: { parts: Prisma.JsonValue } | null },
+    site: { amountToCollect: number | null; report: { parts: Prisma.JsonValue; materials?: Prisma.JsonValue } | null }[],
+    gstBill: boolean,
+  ) {
     const rate = gstBill ? DEFAULT_GST_RATE : 0;
-    const parts = Array.isArray(job.report?.parts) ? (job.report.parts as { name?: unknown; qty?: unknown }[]) : [];
+    const visits: typeof site = site.length ? site : [job];
+    const list = <T,>(v: Prisma.JsonValue | undefined) => (Array.isArray(v) ? (v as T[]) : []);
+    const prices = new Map(
+      (await db.rateItem.findMany({ where: scoped(auth, { active: true }), select: { name: true, unitPrice: true } })).map((r) => [
+        r.name.trim().toLowerCase(),
+        r.unitPrice,
+      ]),
+    );
+    const service = visits.reduce((sum, v) => sum + (v.amountToCollect ?? 0), 0);
+    const materials = materialTotals(visits.map((v) => list<Material>(v.report?.materials))).map((m) => {
+      const price = prices.get(m.name.toLowerCase()) ?? m.rate;
+      const label = m.unit ? `${m.name} (${m.unit})` : m.name;
+      // Bill quantities are whole numbers: 12.5 m goes as one line with the amount.
+      return Number.isInteger(m.qty) && m.qty <= 999
+        ? { source: 'PART' as const, description: label.slice(0, 120), qty: m.qty, unitPrice: price, gstRate: rate }
+        : {
+            source: 'PART' as const,
+            description: `${m.name} ${m.qty} ${m.unit}`.trim().slice(0, 120),
+            qty: 1,
+            unitPrice: Math.round(m.qty * price),
+            gstRate: rate,
+          };
+    });
+    const parts = new Map<string, { name: string; qty: number }>();
+    for (const p of visits.flatMap((v) => list<{ name?: unknown; qty?: unknown }>(v.report?.parts))) {
+      if (typeof p.name !== 'string' || !p.name.trim()) continue;
+      const name = p.name.trim();
+      const row = parts.get(name.toLowerCase()) ?? { name, qty: 0 };
+      row.qty += typeof p.qty === 'number' && p.qty >= 1 ? Math.floor(p.qty) : 1;
+      parts.set(name.toLowerCase(), row);
+    }
     return [
-      { source: 'SERVICE' as const, description: JOB_LINE[job.type], qty: 1, unitPrice: job.amountToCollect ?? 0, gstRate: rate },
-      ...parts
-        .filter((p) => typeof p.name === 'string' && p.name.trim())
-        .map((p) => ({
-          source: 'PART' as const,
-          description: (p.name as string).trim().slice(0, 120),
-          qty: typeof p.qty === 'number' && p.qty >= 1 ? Math.min(Math.floor(p.qty), 999) : 1,
-          unitPrice: 0,
-          gstRate: rate,
-        })),
+      { source: 'SERVICE' as const, description: JOB_LINE[job.type], qty: 1, unitPrice: service, gstRate: rate },
+      ...materials,
+      ...[...parts.values()].map((p) => ({
+        source: 'PART' as const,
+        description: p.name.slice(0, 120),
+        qty: Math.min(p.qty, 999),
+        unitPrice: prices.get(p.name.toLowerCase()) ?? 0,
+        gstRate: rate,
+      })),
     ];
   }
 

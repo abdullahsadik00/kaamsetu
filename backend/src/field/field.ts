@@ -17,6 +17,7 @@ import { requireOrg, scoped } from '../tenancy/tenant.js';
 import { everTeamIds, fieldScope, myTeamIds, presentJobs, scopeTeamIds, withMyTeam } from './scope.js';
 import { ENTITY, isOwnerOp, OWNER_OPS, OwnerOps, type OwnerOp } from './owner-ops.js';
 import { SyncController, SyncService } from './sync.js';
+import { checklistFor, isSiteJob, siteChain } from '../jobs/site-diary.js';
 
 // ---------- Contracts (docs/09 §5–6) ----------
 
@@ -28,7 +29,7 @@ const isUpdateOp = (o: string): o is UpdateOp => (UPDATE_OPS as readonly string[
 const OperationSchema = z.strictObject({
   /** Phone-generated UUID; also the idempotency key. */
   id: z.uuid(),
-  operation: z.enum(['job.start', 'job.hold', 'job.complete', ...UPDATE_OPS, ...OWNER_OPS]),
+  operation: z.enum(['job.start', 'job.hold', 'job.complete', ...UPDATE_OPS, 'job.unit', ...OWNER_OPS]),
   /** ServiceJob for field work; owner operations name what they create (D-021). */
   entityType: z.enum(['ServiceJob', 'Customer', 'Equipment', 'ServiceRequest']),
   entityId: z.uuid(),
@@ -70,6 +71,25 @@ const CompletePayload = z
       .array(z.object({ name: z.string().trim().min(1).max(60), qty: z.number().int().min(1).max(99) }))
       .max(30)
       .default([]),
+    /** Site diary (D-047): where this visit stopped; the next team starts here. */
+    stoppedAt: z.string().trim().max(300).optional(),
+    /** Material bought or used on site with the price actually paid (paise per unit). */
+    materials: z
+      .array(
+        z.object({
+          name: z.string().trim().min(1).max(60),
+          qty: z.number().positive().max(99_999).transform((q) => Math.round(q * 100) / 100),
+          unit: z.string().trim().max(12).default(''),
+          rate: z.number().int().min(0).max(100_000_000).default(0),
+        }),
+      )
+      .max(50)
+      .default([]),
+    /** Checklist steps done on this visit, with the values a step asks for. */
+    checks: z
+      .array(z.object({ itemId: z.string().trim().min(1).max(40), values: z.array(z.string().trim().max(40)).max(6).default([]) }))
+      .max(100)
+      .default([]),
     /** Money taken from the customer, paise (D-008). */
     collected: z
       .object({ amount: z.number().int().min(1).max(100_000_000), mode: z.enum(['CASH', 'UPI']) })
@@ -91,6 +111,20 @@ const PartPayload = z.strictObject({
   note: z.string().trim().max(200).optional(),
 });
 const NotePayload = z.strictObject({ text: z.string().trim().min(1).max(500) });
+/**
+ * Units & serials (D-047): a senior records an AC's unit number and serials,
+ * or adds a unit found on site (new id from the phone) to the job and its site.
+ */
+const optSerial = (max: number) => z.string().trim().max(max).optional();
+const UnitPayload = z.object({
+  equipmentId: z.uuid(),
+  type: z.enum(['SPLIT', 'WINDOW', 'CASSETTE', 'DUCTABLE', 'TOWER', 'OTHER']).optional(),
+  unitNumber: optSerial(20),
+  serialNumber: optSerial(60),
+  outdoorSerialNumber: optSerial(60),
+  model: optSerial(60),
+  locationLabel: optSerial(60),
+});
 
 const UPDATE_TYPE: Record<UpdateOp, JobUpdateType> = {
   'job.appointment': 'APPOINTMENT_FIXED',
@@ -100,7 +134,7 @@ const UPDATE_TYPE: Record<UpdateOp, JobUpdateType> = {
 
 type Result = { id: string; status: 'applied' | 'duplicate' | 'conflict' | 'rejected'; code?: string };
 
-const ACTION: Record<Exclude<Operation['operation'], UpdateOp | OwnerOp>, JobAction> = {
+const ACTION: Record<Exclude<Operation['operation'], UpdateOp | OwnerOp | 'job.unit'>, JobAction> = {
   'job.start': 'start',
   'job.hold': 'hold',
   'job.complete': 'complete',
@@ -238,6 +272,7 @@ export class FieldService {
     }
 
     if (isUpdateOp(op.operation)) return this.addUpdate(auth, job, op, op.operation);
+    if (op.operation === 'job.unit') return this.saveUnit(job, op);
 
     // Already started on another phone of the team (docs/09 §10 #8): nothing to do.
     if (op.operation === 'job.start' && job.status === 'IN_PROGRESS') return { id: op.id, status: 'applied' };
@@ -252,6 +287,8 @@ export class FieldService {
 
     let note: string | null = null;
     let report: z.infer<typeof CompletePayload> | null = null;
+    let chain: Awaited<ReturnType<typeof siteChain>> = [];
+    let checks: { itemId: string; section: string; text: string; values: string[] }[] = [];
     if (op.operation === 'job.hold') {
       const p = HoldPayload.safeParse(op.payload ?? {});
       if (!p.success) return { id: op.id, status: 'rejected', code: 'VALIDATION_FAILED' };
@@ -270,6 +307,16 @@ export class FieldService {
       if (p.data.work.some((w) => !onJob.has(w.equipmentId))) {
         return { id: op.id, status: 'rejected', code: 'EQUIPMENT_NOT_ON_JOB' };
       }
+      // A multi-day site visit says where it stopped, so the next team can start there (D-047).
+      chain = await siteChain(this.prisma, auth, job.id);
+      if (!p.data.stoppedAt && isSiteJob(job, chain.length)) {
+        return { id: op.id, status: 'rejected', code: 'STOPPED_AT_NEEDED' };
+      }
+      // Ticks keep the step's words as they were, in case the owner edits the list later.
+      const steps = new Map(((await checklistFor(this.prisma, auth, chain[0]?.type ?? job.type)) ?? []).map((i) => [i.id, i]));
+      checks = p.data.checks
+        .filter((c) => steps.has(c.itemId))
+        .map((c) => ({ itemId: c.itemId, section: steps.get(c.itemId)!.section, text: steps.get(c.itemId)!.text, values: c.values }));
       report = p.data;
       note = [p.data.outcome, p.data.note].filter(Boolean).join(': ') || null;
     }
@@ -305,7 +352,19 @@ export class FieldService {
                 note: report.note || null,
                 work: report.work,
                 parts: report.parts,
+                stoppedAt: report.stoppedAt || null,
+                materials: report.materials,
+                checks,
               },
+            }),
+          ]
+        : []),
+      // The site's other open visits change too (where it stopped, steps done): resend them to phones.
+      ...(chain.some((j) => j.id !== job.id && isOpen(j.status))
+        ? [
+            this.prisma.serviceJob.updateMany({
+              where: { organizationId: job.organizationId, id: { in: chain.filter((j) => j.id !== job.id && isOpen(j.status)).map((j) => j.id) } },
+              data: { updatedAt: new Date() },
             }),
           ]
         : []),
@@ -323,6 +382,45 @@ export class FieldService {
             }),
           ]
         : []),
+    ]);
+    return { id: op.id, status: 'applied' };
+  }
+
+  /**
+   * Units & serials (D-047): updates an AC on this job, links one from the same
+   * site, or creates one with the phone's id. Only what was sent changes.
+   */
+  private async saveUnit(job: { id: string; organizationId: string; status: JobStatus; customerId: string; siteId: string }, op: Operation): Promise<Result> {
+    if (job.status === 'CANCELLED') return { id: op.id, status: 'conflict', code: 'JOB_CANCELLED' };
+    const p = UnitPayload.safeParse(op.payload ?? {});
+    if (!p.success) return { id: op.id, status: 'rejected', code: 'VALIDATION_FAILED' };
+    const { equipmentId, ...fields } = p.data;
+    const data = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined && v !== '')) as typeof fields;
+    const existing = await this.prisma.equipment.findUnique({ where: { id: equipmentId } });
+    if (existing && (existing.organizationId !== job.organizationId || existing.siteId !== job.siteId)) {
+      // Another business's or another site's AC: the same answer either way (docs/10 §3).
+      return { id: op.id, status: 'rejected', code: 'EQUIPMENT_NOT_ON_JOB' };
+    }
+    await this.prisma.$transaction([
+      existing
+        ? this.prisma.equipment.update({ where: { id: equipmentId }, data })
+        : this.prisma.equipment.create({
+            data: {
+              id: equipmentId,
+              organizationId: job.organizationId,
+              customerId: job.customerId,
+              siteId: job.siteId,
+              ...data,
+              type: data.type ?? 'OTHER',
+            },
+          }),
+      this.prisma.jobEquipment.upsert({
+        where: { jobId_equipmentId: { jobId: job.id, equipmentId } },
+        create: { organizationId: job.organizationId, jobId: job.id, equipmentId },
+        update: {},
+      }),
+      // Its job goes back to the phones with the new unit (sync trigger).
+      this.prisma.serviceJob.update({ where: { id: job.id }, data: { updatedAt: new Date() } }),
     ]);
     return { id: op.id, status: 'applied' };
   }

@@ -72,6 +72,9 @@ const EquipmentFields = {
   locationLabel: optText(40),
   model: optText(60),
   serialNumber: optText(60),
+  /** Site diary (D-047): outdoor unit's serial and the unit number on the drawing. */
+  outdoorSerialNumber: optText(60),
+  unitNumber: optText(20),
   refrigerant: optText(20),
 };
 

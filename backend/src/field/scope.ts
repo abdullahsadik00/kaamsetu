@@ -1,6 +1,7 @@
 import type { AuthContext } from '../auth/token.service.js';
 import type { JobStatus, ServiceJob } from '../generated/prisma/client.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
+import { checklistFor, isSiteJob, siteChain, summarize } from '../jobs/site-diary.js';
 import { scoped } from '../tenancy/tenant.js';
 
 /**
@@ -109,8 +110,27 @@ export async function presentJobs(prisma: PrismaService, auth: AuthContext, jobs
   });
   const acs = await prisma.equipment.findMany({
     where: scoped(auth, { id: { in: jobs.flatMap((j) => j.equipment.map((e) => e.equipmentId)) } }),
-    select: { id: true, type: true, brand: true, capacityTons: true, locationLabel: true },
+    select: {
+      id: true,
+      type: true,
+      brand: true,
+      capacityTons: true,
+      locationLabel: true,
+      model: true,
+      unitNumber: true,
+      serialNumber: true,
+      outdoorSerialNumber: true,
+    },
   });
+  // Site diary (D-047): a visit of a multi-day site carries the whole site, so
+  // the next team sees where the last one stopped, offline. Helpers: no prices.
+  const siteOf = new Map<string, Awaited<ReturnType<typeof summarize>>>();
+  for (const j of jobs) {
+    const chain = await siteChain(prisma, auth, j.id);
+    if (!chain.length) continue;
+    if (!isSiteJob(j, chain.length) && !(await checklistFor(prisma, auth, chain[0].type))) continue;
+    siteOf.set(j.id, await summarize(prisma, auth, chain, !helper));
+  }
   // The team's lead: its primary senior, else its longest-serving senior (BUG-19).
   const seniors = await prisma.teamMember.findMany({
     where: { teamId: { in: teamIds }, leftAt: null, position: 'SENIOR_TECHNICIAN' },
@@ -139,8 +159,9 @@ export async function presentJobs(prisma: PrismaService, auth: AuthContext, jobs
       // Helpers too (D-022): they go to the house with the senior (BUG-17).
       address: site ? [site.addressLine1, site.locality, site.city].filter(Boolean).join(', ') : null,
       landmark: site?.landmark ?? null,
+      site: siteOf.get(j.id) ?? null,
     };
-    if (helper) return base;
+    if (helper) return { ...base, site: base.site && { ...base.site, units: [] } };
     return {
       ...base,
       complaint: j.complaint,
