@@ -2,6 +2,8 @@ import type { Translations } from './en';
 import { billingUi } from './ui/billing';
 import { swapUi } from './ui/swap';
 import { planUi } from './ui/plans';
+import { siteFieldUi } from './ui/site-field';
+import { siteOwnerUi } from './ui/site-owner';
 import { enquiryUi } from './ui/enquiries';
 import { fieldUi } from './ui/field';
 import { homeUi } from './ui/home';
@@ -24,6 +26,8 @@ export const hi: Translations = {
   uiUpdates: updatesUi.hi,
   uiSwap: swapUi.hi,
   uiPlan: planUi.hi,
+  uiSiteField: siteFieldUi.hi,
+  uiSiteOwner: siteOwnerUi.hi,
   common: {
     appName: 'कामसेतु',
     tagline: 'काम आसान। हिसाब आसान। कारोबार आसान।',

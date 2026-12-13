@@ -18,6 +18,7 @@ import { colors, space, tones, type Tone } from '@/theme/tokens';
 
 import { doneToday, shortDate, todayIso, useLocalStates, useMyJobs, useRefresh, worstSync, type FieldJob, type LocalState } from './data';
 import { jobSummary, mapsUrl, slotLabel, StatusBadge } from './parts';
+import { SiteCard } from './site';
 
 export { toPaise, type FieldJob } from './data';
 export { JobScreen } from './job-screen';
@@ -195,46 +196,50 @@ export function TodayScreen() {
         {jobs.map((j) => {
           const working = j.status === 'IN_PROGRESS';
           return (
-            <Card key={j.id} tone={working ? 'active' : 'plain'}>
-              <View style={styles.between}>
-                <SectionLabel color={working ? tones.warn.text : colors.muted}>
-                  {working ? t('uiField.workingNow') : t('uiField.nextJob')}
-                </SectionLabel>
-                {working ? (
-                  <StatusBadge status={j.status} />
-                ) : j.timeSlot ? (
-                  <AppText weight="bold" color={colors.tealDeep}>
-                    {slotLabel(t, j)}
-                  </AppText>
+            <View key={j.id} style={styles.section}>
+              <Card tone={working ? 'active' : 'plain'}>
+                <View style={styles.between}>
+                  <SectionLabel color={working ? tones.warn.text : colors.muted}>
+                    {working ? t('uiField.workingNow') : t('uiField.nextJob')}
+                  </SectionLabel>
+                  {working ? (
+                    <StatusBadge status={j.status} />
+                  ) : j.timeSlot ? (
+                    <AppText weight="bold" color={colors.tealDeep}>
+                      {slotLabel(t, j)}
+                    </AppText>
+                  ) : null}
+                </View>
+                <AppText variant="title">{j.locality ?? `#${j.jobNumber}`}</AppText>
+                {j.customer ? <AppText weight="semibold">{j.customer.name}</AppText> : null}
+                {j.address ? <AppText color={colors.slate}>{[j.address, j.landmark].filter(Boolean).join(' · ')}</AppText> : null}
+                {/* Call | Directions 50/50, as on the senior job page (BUG-18). */}
+                {j.customer || j.address ? (
+                  <ButtonRow>
+                    {j.customer ? (
+                      <Button variant="secondary" icon="phone-outline" label={t('field.call')} onPress={() => call(j.customer?.phone ?? '')} testID={`call-customer-${j.id}`} />
+                    ) : null}
+                    {j.address ? (
+                      <Button
+                        variant="secondary"
+                        icon="navigation-variant-outline"
+                        label={t('field.dir')}
+                        onPress={() => Linking.openURL(mapsUrl(j.address ?? ''))}
+                        testID={`directions-${j.id}`}
+                      />
+                    ) : null}
+                  </ButtonRow>
                 ) : null}
-              </View>
-              <AppText variant="title">{j.locality ?? `#${j.jobNumber}`}</AppText>
-              {j.customer ? <AppText weight="semibold">{j.customer.name}</AppText> : null}
-              {j.address ? <AppText color={colors.slate}>{[j.address, j.landmark].filter(Boolean).join(' · ')}</AppText> : null}
-              {/* Call | Directions 50/50, as on the senior job page (BUG-18). */}
-              {j.customer || j.address ? (
-                <ButtonRow>
-                  {j.customer ? (
-                    <Button variant="secondary" icon="phone-outline" label={t('field.call')} onPress={() => call(j.customer?.phone ?? '')} testID={`call-customer-${j.id}`} />
-                  ) : null}
-                  {j.address ? (
-                    <Button
-                      variant="secondary"
-                      icon="navigation-variant-outline"
-                      label={t('field.dir')}
-                      onPress={() => Linking.openURL(mapsUrl(j.address ?? ''))}
-                      testID={`directions-${j.id}`}
-                    />
-                  ) : null}
-                </ButtonRow>
-              ) : null}
-              <View style={styles.hr} />
-              <View style={styles.iconLine}>
-                <Icon name={jobTypeIcon(j.type)} size={20} color={colors.teal} />
-                <AppText style={styles.flex}>{jobSummary(t, j, false)}</AppText>
-              </View>
-              {!working && j.status !== 'ASSIGNED' ? <StatusBadge status={j.status} /> : null}
-            </Card>
+                <View style={styles.hr} />
+                <View style={styles.iconLine}>
+                  <Icon name={jobTypeIcon(j.type)} size={20} color={colors.teal} />
+                  <AppText style={styles.flex}>{jobSummary(t, j, false)}</AppText>
+                </View>
+                {!working && j.status !== 'ASSIGNED' ? <StatusBadge status={j.status} /> : null}
+              </Card>
+              {/* Site diary (D-047): where the last team stopped and the checklist; read only, no prices. */}
+              {j.site ? <SiteCard site={j.site} jobId={j.id} /> : null}
+            </View>
           );
         })}
 

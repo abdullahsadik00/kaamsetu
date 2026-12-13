@@ -6,13 +6,15 @@ import { AppText } from '@/components/ui/app-text';
 import { BottomSheet } from '@/components/ui/bottom-sheet';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { MultiChoiceChips } from '@/components/ui/choice-chips';
+import { ChoiceChips, MultiChoiceChips } from '@/components/ui/choice-chips';
 import { Icon } from '@/components/ui/icon';
 import { TextField } from '@/components/ui/text-field';
-import { colors, radius, space } from '@/theme/tokens';
+import { useLanguage } from '@/localization/i18n';
+import { colors, radius, space, touch } from '@/theme/tokens';
 
-import { rupees, toPaise, type FieldJob } from './data';
+import { rupees, toPaise, type CheckItem, type FieldJob } from './data';
 import { RadioList, Segmented, StepHeading } from './parts';
+import { blankLabels, ChecklistList } from './site';
 
 const WORK = ['CLEANED', 'GAS_FILLED', 'REPAIRED', 'PART_CHANGED', 'INSTALLED', 'CHECKED'] as const;
 type Work = (typeof WORK)[number];
@@ -25,7 +27,32 @@ export type FinishPayload = {
   work: { equipmentId: string; work: Work[] }[];
   parts: Part[];
   collected?: { amount: number; mode: 'CASH' | 'UPI' };
+  /** Site jobs only (D-047): where this team stopped; the next team starts here. */
+  stoppedAt?: string;
+  /** Bought on site; rate in paise per unit actually paid. */
+  materials?: Material[];
+  /** Checklist steps done on this visit, one value per "___". */
+  checks?: { itemId: string; values: string[] }[];
 };
+
+export type Material = { name: string; qty: number; unit: string; rate: number };
+type MaterialRow = { key: number; name: string; qty: string; unit: string; rate: string };
+
+/** Units the technician picks most; any other can be typed. */
+export const MATERIAL_UNITS = ['m', 'ft', 'kg', 'pcs', 'roll', 'ltr'];
+
+/** "12.5" → 12.5 (two decimals at most); empty, zero or invalid → null. */
+export function toQty(typed: string): number | null {
+  const n = Number(typed.replace(',', '.').trim());
+  return typed.trim() && Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : null;
+}
+
+/** Rate typed in rupees → paise; empty is 0 (not known); invalid → null. */
+function ratePaise(typed: string): number | null {
+  if (!typed.trim()) return 0;
+  if (Number(typed.replace(/[,\s₹]/g, '')) === 0) return 0;
+  return toPaise(typed);
+}
 
 /** Parts the technician picks most (screen 29); any other name can be typed. */
 export const COMMON_PARTS = ['Gas R32', 'Gas R22', 'Capacitor', 'Drain pipe', 'Copper pipe', 'Remote', 'PCB', 'Stand'];
@@ -44,11 +71,49 @@ export function FinishForm({ job, busy, onSave }: { job: FieldJob; busy: boolean
   const [mode, setMode] = useState<'CASH' | 'UPI'>('CASH');
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const site = job.site ?? null;
+  const [stoppedAt, setStoppedAt] = useState('');
+  const [stoppedError, setStoppedError] = useState<string | null>(null);
+  const [materials, setMaterials] = useState<MaterialRow[]>([]);
+  const [nextKey, setNextKey] = useState(1);
+  const [checks, setChecks] = useState<Record<string, string[]>>({});
+
+  const filled = materials.filter((m) => m.name.trim());
+  const materialTotal = filled.reduce((sum, m) => sum + Math.round((toQty(m.qty) ?? 0) * (ratePaise(m.rate) ?? 0)), 0);
+
+  /** Site part of the payload, or an error to show. */
+  const siteFields = (): { error: string } | Pick<FinishPayload, 'stoppedAt' | 'materials' | 'checks'> => {
+    if (!site) return {};
+    const out: Material[] = [];
+    for (const m of filled) {
+      const qty = toQty(m.qty);
+      if (qty === null) return { error: t('uiSiteField.badQty', { name: m.name.trim() }) };
+      const rate = ratePaise(m.rate);
+      if (rate === null) return { error: t('uiSiteField.badRate', { name: m.name.trim() }) };
+      out.push({ name: m.name.trim().slice(0, 60), qty, unit: (m.unit.trim() || 'pcs').slice(0, 12), rate });
+    }
+    const done: { itemId: string; values: string[] }[] = [];
+    for (const item of site.checklist) {
+      const values = checks[item.id];
+      if (!values || item.done) continue;
+      const typed = Array.from({ length: item.blanks }, (_, i) => (values[i] ?? '').trim().slice(0, 40));
+      if (typed.some((v) => !v)) return { error: t('uiSiteField.fillBlanks', { step: item.text }) };
+      done.push({ itemId: item.id, values: typed });
+    }
+    return { stoppedAt: stoppedAt.trim().slice(0, 300), materials: out, checks: done };
+  };
 
   const submit = () => {
+    if (site && !stoppedAt.trim()) {
+      setStoppedError(t('uiSiteField.stoppedNeeded'));
+      return setError(t('uiSiteField.stoppedNeeded'));
+    }
+    setStoppedError(null);
     if (outcome === 'NOT_COMPLETED' && !note.trim()) return setError(t('field.reasonNeeded'));
     const amount = toPaise(money);
     if (money.trim() && amount === null) return setError(t('field.badAmount'));
+    const extra = siteFields();
+    if ('error' in extra) return setError(extra.error ?? null);
     setError(null);
     onSave({
       outcome,
@@ -60,7 +125,14 @@ export function FinishForm({ job, busy, onSave }: { job: FieldJob; busy: boolean
         .filter((p) => p.name.trim())
         .map((p) => ({ name: p.name.trim(), qty: Math.min(99, Math.max(1, Math.round(p.qty) || 1)) })),
       ...(amount ? { collected: { amount, mode } } : {}),
+      ...extra,
     });
+  };
+
+  const setRow = (key: number, change: Partial<MaterialRow>) => setMaterials(materials.map((m) => (m.key === key ? { ...m, ...change } : m)));
+  const addRow = () => {
+    setMaterials([...materials, { key: nextKey, name: '', qty: '', unit: 'pcs', rate: '' }]);
+    setNextKey(nextKey + 1);
   };
 
   const addPart = (name: string, qty: number) => {
@@ -91,6 +163,24 @@ export function FinishForm({ job, busy, onSave }: { job: FieldJob; busy: boolean
         </View>
       ) : null}
 
+      {site ? (
+        <View style={styles.section}>
+          <StepHeading n={++step} title={t('uiSiteField.stepMaterial')} hint={t('uiSiteField.materialHint')} />
+          {materials.map((m) => (
+            <MaterialCard key={m.key} row={m} onChange={(c) => setRow(m.key, c)} onRemove={() => setMaterials(materials.filter((x) => x.key !== m.key))} />
+          ))}
+          {filled.length > 0 ? (
+            <View style={styles.between}>
+              <AppText weight="semibold">{t('uiSiteField.total')}</AppText>
+              <AppText variant="section" weight="bold">
+                ₹{rupees(materialTotal)}
+              </AppText>
+            </View>
+          ) : null}
+          <Button variant="secondary" label={t('uiSiteField.addMaterial')} onPress={addRow} />
+        </View>
+      ) : null}
+
       <View style={styles.section}>
         <StepHeading n={++step} title={t('uiField.stepParts')} hint={t('uiField.ifAny')} />
         {parts.length > 0 ? (
@@ -116,10 +206,38 @@ export function FinishForm({ job, busy, onSave }: { job: FieldJob; busy: boolean
         <Button variant="secondary" label={t('field.addPart')} onPress={() => setPartSheet(true)} />
       </View>
 
+      {site && site.checklist.length > 0 ? (
+        <View style={styles.section}>
+          <StepHeading n={++step} title={t('uiSiteField.stepChecklist')} hint={t('uiField.ifAny')} />
+          <ChecklistToday items={site.checklist} value={checks} onChange={setChecks} />
+        </View>
+      ) : null}
+
       <View style={styles.section}>
         <StepHeading n={++step} title={t('uiField.stepNote')} hint={outcome === 'NOT_COMPLETED' ? undefined : t('uiField.optional')} />
         <TextField label={outcome === 'NOT_COMPLETED' ? t('field.whyNot') : t('field.note')} value={note} onChangeText={setNote} multiline />
       </View>
+
+      {site ? (
+        <View style={styles.section}>
+          <StepHeading n={++step} title={t('uiSiteField.stepStopped')} />
+          <TextField
+            label={t('uiSiteField.stoppedAt')}
+            placeholder={t('uiSiteField.stoppedHint')}
+            value={stoppedAt}
+            onChangeText={(v) => {
+              setStoppedAt(v);
+              if (v.trim()) setStoppedError(null);
+            }}
+            maxLength={300}
+            multiline
+            error={stoppedError ?? undefined}
+          />
+          <AppText variant="small" color={colors.muted}>
+            {t('uiSiteField.stoppedHint')}
+          </AppText>
+        </View>
+      ) : null}
 
       <View style={styles.section}>
         <StepHeading n={++step} title={t('uiField.stepMoney')} />
@@ -167,6 +285,141 @@ export function FinishForm({ job, busy, onSave }: { job: FieldJob; busy: boolean
       <Button label={t('field.saveFinish')} icon="check" size="large" onPress={submit} loading={busy} />
 
       <AddPartSheet visible={partSheet} onClose={() => setPartSheet(false)} onAdd={addPart} />
+    </View>
+  );
+}
+
+/** One material bought on site: name, qty, unit, rate paid per unit, and its amount. */
+function MaterialCard({ row, onChange, onRemove }: { row: MaterialRow; onChange: (c: Partial<MaterialRow>) => void; onRemove: () => void }) {
+  const { t } = useTranslation();
+  const known = MATERIAL_UNITS.includes(row.unit);
+  const qty = toQty(row.qty);
+  const rate = ratePaise(row.rate);
+  return (
+    <Card>
+      <View style={styles.row}>
+        <View style={styles.flex}>
+          <TextField label={t('uiSiteField.materialName')} value={row.name} onChangeText={(name) => onChange({ name })} maxLength={60} />
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${t('uiSiteField.removeMaterial')} ${row.name}`.trim()}
+          onPress={onRemove}
+          style={styles.removeBtn}
+        >
+          <Icon name="close" size={20} color={colors.muted} />
+        </Pressable>
+      </View>
+      <View style={styles.row}>
+        <View style={styles.flex}>
+          <TextField label={t('uiSiteField.qty')} value={row.qty} keyboardType="decimal-pad" onChangeText={(v) => onChange({ qty: v })} />
+        </View>
+        <View style={styles.flex}>
+          <TextField label={t('uiSiteField.rate')} prefix="₹" value={row.rate} keyboardType="decimal-pad" onChangeText={(v) => onChange({ rate: v })} />
+        </View>
+      </View>
+      <ChoiceChips
+        label={t('uiSiteField.unit')}
+        options={MATERIAL_UNITS.map((u) => ({ value: u, label: u }))}
+        value={known ? row.unit : null}
+        onChange={(unit) => onChange({ unit })}
+      />
+      <TextField
+        label={t('uiSiteField.otherUnit')}
+        value={known ? '' : row.unit}
+        onChangeText={(unit) => onChange({ unit })}
+        maxLength={12}
+        autoCapitalize="none"
+      />
+      {qty !== null && rate ? (
+        <AppText weight="semibold" color={colors.slate} style={styles.right}>
+          {t('uiSiteField.rowAmount', { amount: rupees(Math.round(qty * rate)) })}
+        </AppText>
+      ) : null}
+    </Card>
+  );
+}
+
+/**
+ * Checklist steps done on this visit: the steps still open, each ticked with
+ * one small box per "___"; steps done before are folded under "Already done".
+ */
+function ChecklistToday({
+  items,
+  value,
+  onChange,
+}: {
+  items: CheckItem[];
+  value: Record<string, string[]>;
+  onChange: (v: Record<string, string[]>) => void;
+}) {
+  const { t } = useTranslation();
+  const language = useLanguage();
+  const [showDone, setShowDone] = useState(false);
+  const open = items.filter((i) => !i.done);
+  const done = items.filter((i) => i.done);
+  const toggle = (item: CheckItem) => {
+    const next = { ...value };
+    if (next[item.id]) delete next[item.id];
+    else next[item.id] = Array.from({ length: item.blanks }, () => '');
+    onChange(next);
+  };
+  const setValue = (item: CheckItem, i: number, v: string) =>
+    onChange({ ...value, [item.id]: (value[item.id] ?? []).map((x, j) => (j === i ? v : x)) });
+
+  return (
+    <View style={styles.section}>
+      {open.length === 0 ? <AppText color={colors.slate}>{t('uiSiteField.noStepsLeft')}</AppText> : null}
+      {open.length > 0 ? (
+        <Card>
+          {open.map((item, n) => {
+            const on = !!value[item.id];
+            return (
+              <View key={item.id} style={[styles.checkItem, n < open.length - 1 && styles.divider]}>
+                <Pressable
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: on }}
+                  onPress={() => toggle(item)}
+                  style={styles.checkRow}
+                >
+                  <Icon name={on ? 'checkbox-marked' : 'checkbox-blank-outline'} color={on ? colors.teal : colors.line2} />
+                  <View style={styles.flex}>
+                    <AppText variant="small" color={colors.muted}>
+                      {item.section}
+                    </AppText>
+                    <AppText weight={on ? 'semibold' : 'regular'}>{item.text}</AppText>
+                  </View>
+                </Pressable>
+                {on && item.blanks > 0 ? (
+                  <View style={styles.blanks}>
+                    {blankLabels(item.text, item.blanks, (k) => t('uiSiteField.blank', { n: k })).map((label, i) => (
+                      <View key={`${item.id}-${i}`} style={styles.blank}>
+                        <TextField label={label} value={value[item.id]?.[i] ?? ''} onChangeText={(v) => setValue(item, i, v)} maxLength={40} />
+                      </View>
+                    ))}
+                  </View>
+                ) : null}
+              </View>
+            );
+          })}
+        </Card>
+      ) : null}
+      {done.length > 0 ? (
+        <Card tone="recessed">
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded: showDone }}
+            onPress={() => setShowDone(!showDone)}
+            style={styles.toggle}
+          >
+            <AppText weight="semibold" style={styles.flex}>
+              {t('uiSiteField.alreadyDone', { n: done.length })}
+            </AppText>
+            <Icon name={showDone ? 'chevron-up' : 'chevron-down'} color={colors.slate} />
+          </Pressable>
+          {showDone ? <ChecklistList items={done} language={language} /> : null}
+        </Card>
+      ) : null}
     </View>
   );
 }
@@ -243,5 +496,12 @@ const styles = StyleSheet.create({
   stepper: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
   stepBtn: { width: 40, height: 40, borderRadius: radius.md, backgroundColor: colors.tealTint, alignItems: 'center', justifyContent: 'center' },
   qty: { minWidth: 24, textAlign: 'center' },
+  right: { textAlign: 'right' },
+  removeBtn: { width: touch.min, height: touch.min, alignItems: 'center', justifyContent: 'center', marginTop: space.lg },
+  checkItem: { paddingVertical: space.xs, gap: space.sm },
+  checkRow: { minHeight: touch.min, flexDirection: 'row', alignItems: 'center', gap: space.md },
+  blanks: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, paddingLeft: space.xxl },
+  blank: { minWidth: 120, flexGrow: 1, flexBasis: 120 },
+  toggle: { minHeight: touch.min, flexDirection: 'row', alignItems: 'center', gap: space.sm },
   plus: { width: 44, height: 44, borderRadius: radius.md, backgroundColor: colors.tealTint, alignItems: 'center', justifyContent: 'center' },
 });

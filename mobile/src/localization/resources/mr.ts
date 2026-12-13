@@ -2,6 +2,8 @@ import type { Translations } from './en';
 import { billingUi } from './ui/billing';
 import { swapUi } from './ui/swap';
 import { planUi } from './ui/plans';
+import { siteFieldUi } from './ui/site-field';
+import { siteOwnerUi } from './ui/site-owner';
 import { enquiryUi } from './ui/enquiries';
 import { fieldUi } from './ui/field';
 import { homeUi } from './ui/home';
@@ -24,6 +26,8 @@ export const mr: Translations = {
   uiUpdates: updatesUi.mr,
   uiSwap: swapUi.mr,
   uiPlan: planUi.mr,
+  uiSiteField: siteFieldUi.mr,
+  uiSiteOwner: siteOwnerUi.mr,
   common: {
     appName: 'कामसेतु',
     tagline: 'काम सोपे। हिशोब सोपा। व्यवसाय सोपा।',

@@ -11,13 +11,27 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { Icon } from '@/components/ui/icon';
 import { Screen } from '@/components/ui/screen';
 import { SyncLabel } from '@/components/ui/sync-label';
+import { useSession } from '@/features/auth/session';
 import { useLanguage } from '@/localization/i18n';
 import type { Language } from '@/localization/languages';
 import { colors, radius, space } from '@/theme/tokens';
 
-import { rupees, shortDate, todayIso, useDismissAttention, useLocalState, useMyJobs, useSaveOp, type FieldJob, type SavedUpdate } from './data';
+import {
+  rupees,
+  shortDate,
+  siteUnits,
+  todayIso,
+  useDismissAttention,
+  useLocalState,
+  useMyJobs,
+  useSaveOp,
+  type FieldJob,
+  type SavedUpdate,
+  type UnitPayload,
+} from './data';
 import { FinishForm, type FinishPayload } from './finish-form';
 import { jobSummary, mapsUrl, slotLabel, StatusBadge } from './parts';
+import { SiteCard, UnitsCard } from './site';
 import { HoldSheet, UpdateStatusSheet, type HoldSide } from './status-sheets';
 import { AppointmentSheet, NoteSheet, PartSheet, type UpdateKind } from './update-sheets';
 
@@ -53,6 +67,7 @@ function JobBody({ job }: { job: FieldJob }) {
   const { t } = useTranslation();
   const language = useLanguage();
   const state = useLocalState(job);
+  const role = useSession((x) => x.profile?.membership?.role);
   const [mode, setMode] = useState<Mode>('details');
   const [sheet, setSheet] = useState(false);
   const [hold, setHold] = useState<HoldSide | null>(null);
@@ -150,6 +165,8 @@ function JobBody({ job }: { job: FieldJob }) {
         </Card>
       ) : null}
 
+      {job.site ? <SiteCard site={job.site} jobId={job.id} /> : null}
+
       {job.customer || job.address ? (
         <ButtonRow>
           {job.customer ? (
@@ -206,6 +223,16 @@ function JobBody({ job }: { job: FieldJob }) {
             </View>
           ))}
         </Card>
+      ) : null}
+
+      {job.site && role !== 'HELPER' ? (
+        <UnitsCard
+          units={siteUnits(job.site.units, state.data?.unitEdits ?? [])}
+          // Serials can be filled in after finishing too; not on a cancelled job.
+          canEdit={s !== 'CANCELLED' && !job.gone}
+          busy={save.isPending}
+          onSave={(payload) => save.mutate({ op: 'job.unit', payload })}
+        />
       ) : null}
 
       {job.amountToCollect ? (
@@ -291,6 +318,10 @@ function updateLine(t: TFunction, u: SavedUpdate, language: Language): string {
   if (u.operation === 'job.appointment') {
     const day = p.date === todayIso() ? t('uiField.today') : p.date ? shortDate(p.date, language) : '';
     return t('uiUpdates.appointmentAt', { when: [day, p.slot ? t(`jobs.slots.${p.slot}`) : null].filter(Boolean).join(', ') });
+  }
+  if (u.operation === 'job.unit') {
+    const unit = u.payload as UnitPayload;
+    return t('uiSiteField.unitSaved', { name: unit.unitNumber || unit.serialNumber || unit.outdoorSerialNumber || unit.model || unit.locationLabel || '' });
   }
   if (u.operation === 'job.part') return t('uiUpdates.partAt', { qty: p.qty ?? 1, name: p.part ?? '' });
   return t('uiUpdates.noteAt', { text: p.text ?? '' });

@@ -12,7 +12,79 @@ import type { Language } from '@/localization/languages';
 // ---------- Data: my team's jobs, kept on the phone (docs/09 §2–3, T4.9) ----------
 
 export type Status = 'ASSIGNED' | 'IN_PROGRESS' | 'ON_HOLD' | 'COMPLETED' | 'NEW' | 'CANCELLED';
-export type Equipment = { id: string; type: string; brand: string | null; capacityTons: number | null; locationLabel: string | null };
+export type Equipment = {
+  id: string;
+  type: string;
+  brand: string | null;
+  capacityTons: number | null;
+  locationLabel: string | null;
+  model?: string | null;
+  unitNumber?: string | null;
+  /** Indoor unit's serial. */
+  serialNumber?: string | null;
+  outdoorSerialNumber?: string | null;
+};
+
+// ---------- Site diary (D-047): visits, units and checklist of a multi-day site ----------
+
+export type VisitOutcome = 'COMPLETED' | 'NEEDS_FOLLOW_UP' | 'NOT_COMPLETED';
+export type SiteVisit = {
+  jobId: string;
+  jobNumber: number;
+  status: Status;
+  date: string | null;
+  team: string | null;
+  outcome: VisitOutcome | null;
+  note: string | null;
+  stoppedAt: string | null;
+  materials?: { name: string; qty: number; unit: string; rate: number }[];
+  parts?: { name: string; qty: number }[];
+};
+export type SiteUnit = {
+  id: string;
+  type: string;
+  brand: string | null;
+  model: string | null;
+  locationLabel: string | null;
+  unitNumber: string | null;
+  serialNumber: string | null;
+  outdoorSerialNumber: string | null;
+};
+export type CheckItem = {
+  id: string;
+  section: string;
+  text: string;
+  /** How many "___" the text has: one value is typed for each. */
+  blanks: number;
+  done: null | { date: string | null; team: string | null; jobNumber: number; values: string[] };
+};
+export type Site = {
+  rootJobId: string;
+  jobType: string;
+  customerId: string;
+  siteId: string | null;
+  visits: SiteVisit[];
+  /** The latest visit's "stopped at": where the next team starts. */
+  stoppedAt: string | null;
+  /** Site totals in paise; absent for helpers. */
+  materials?: { name: string; unit: string; rate: number; qty: number; amount: number }[];
+  /** [] for helpers. */
+  units: SiteUnit[];
+  checklist: CheckItem[];
+};
+
+export const UNIT_TYPES = ['SPLIT', 'WINDOW', 'CASSETTE', 'DUCTABLE', 'TOWER', 'OTHER'] as const;
+export type UnitType = (typeof UNIT_TYPES)[number];
+/** `job.unit`: an AC on the job, or a new one found on site (new uuid). */
+export type UnitPayload = {
+  equipmentId: string;
+  type?: UnitType;
+  unitNumber?: string;
+  serialNumber?: string;
+  outdoorSerialNumber?: string;
+  model?: string;
+  locationLabel?: string;
+};
 export type FieldJob = {
   id: string;
   jobNumber: number;
@@ -30,6 +102,8 @@ export type FieldJob = {
   complaint?: string | null;
   amountToCollect?: number | null;
   equipment?: Equipment[];
+  /** Set for an installation, a job linked to other visits, or a type with an owner checklist (D-047). */
+  site?: Site | null;
   /** The server took the job away (cancelled, another team) but it still has unsent or refused work. */
   gone?: boolean;
 };
@@ -76,7 +150,7 @@ export function useRefresh() {
 }
 
 /** Status moves, then field updates that leave the status alone (T4.7). */
-export type Op = 'job.start' | 'job.hold' | 'job.complete' | 'job.appointment' | 'job.part' | 'job.note';
+export type Op = 'job.start' | 'job.hold' | 'job.complete' | 'job.appointment' | 'job.part' | 'job.note' | 'job.unit';
 
 export type LocalState = {
   status: Status;
@@ -88,11 +162,37 @@ export type LocalState = {
   attention: boolean;
   /** Appointment / part / note saved on this phone, newest first ("Your updates", T4.7). */
   updates: SavedUpdate[];
+  /** Unit changes not sent yet, oldest first: shown on the units list at once (offline). */
+  unitEdits: UnitPayload[];
 };
 
 export type SavedUpdate = { id: string; operation: string; payload: unknown; createdAt: string; sync: SyncState };
 
-const UPDATE_OPS = ['job.appointment', 'job.part', 'job.note'];
+const UPDATE_OPS = ['job.appointment', 'job.part', 'job.note', 'job.unit'];
+
+/** The site's units with this phone's unsent `job.unit` changes laid on top (a new id adds a unit). */
+export function siteUnits(units: SiteUnit[], edits: UnitPayload[]): SiteUnit[] {
+  const out = units.map((u) => ({ ...u }));
+  for (const { equipmentId, ...e } of edits) {
+    const set = Object.fromEntries(Object.entries(e).filter(([, v]) => v !== undefined)) as Partial<SiteUnit>;
+    const i = out.findIndex((u) => u.id === equipmentId);
+    if (i >= 0) out[i] = { ...out[i], ...set };
+    else {
+      out.push({
+        id: equipmentId,
+        type: 'SPLIT',
+        brand: null,
+        model: null,
+        locationLabel: null,
+        unitNumber: null,
+        serialNumber: null,
+        outdoorSerialNumber: null,
+        ...set,
+      });
+    }
+  }
+  return out;
+}
 
 function opSync(state: string): SyncState {
   return state === 'NEEDS_ATTENTION' ? 'attention' : state === 'SENDING' ? 'sending' : state === 'SENT' ? 'sent' : 'saved';
@@ -125,6 +225,10 @@ export async function localState(job: FieldJob): Promise<LocalState> {
       .filter((o) => UPDATE_OPS.includes(o.operation))
       .map((o) => ({ id: o.id, operation: o.operation, payload: o.payload, createdAt: o.createdAt, sync: opSync(o.state) }))
       .reverse(),
+    // A sent change is already in the server's job (the sync pulls right after sending).
+    unitEdits: ops
+      .filter((o) => o.operation === 'job.unit' && o.state !== 'SENT' && o.state !== 'NEEDS_ATTENTION')
+      .map((o) => o.payload as UnitPayload),
   };
 }
 
