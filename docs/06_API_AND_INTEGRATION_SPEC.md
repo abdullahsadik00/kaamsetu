@@ -131,6 +131,17 @@ A job completion request should be idempotent and preserve the submitted service
 
 Do not force every category to submit every possible field.
 
+### Site diary (D-047, T7.7)
+
+A site = a job plus its follow-up visits (`followUpOfJobId`), oldest first.
+
+- `job.complete` payload (sync) adds `stoppedAt` (≤300, required when the job is an Installation or linked to other visits, else `STOPPED_AT_NEEDED`), `materials: [{ name, qty (2 decimals), unit, rate (paise per unit paid) }]` (≤50) and `checks: [{ itemId, values[] }]` (unknown ids dropped; the step's section and words are stored with the tick).
+- `job.unit` (sync, senior / owner-as-senior, entity = job): `{ equipmentId, type?, unitNumber?, serialNumber?, outdoorSerialNumber?, model?, locationLabel? }` updates an AC on the job, links one from the same site, or creates one with the phone's id. Another site's or business's AC → `EQUIPMENT_NOT_ON_JOB`.
+- `GET /my/jobs`, sync bootstrap/changes: each job has `site` (null for one-off jobs): `{ visits[], stoppedAt, materials (totals, not for helpers), units (empty for helpers), checklist: [{ id, section, text, blanks, done: { date, team, jobNumber, values } | null }] }`.
+- `GET /jobs/:id/site` (owner): the same, plus customer, address and the site's bill. `GET /jobs/:id` report also has `stoppedAt`, `materials`, `checks`.
+- `GET /checklists`, `GET /checklists/:jobType`, `PUT /checklists/:jobType { items: [{ id, section, text }] }` (owner). Installation has a built-in VRF list until saved; an empty list turns it off.
+- `GET /bills/prefill?jobId` returns `visits` and lines for the whole site: service (amounts to collect), material totals (rate list price by name, else price paid; decimal quantities become one line with the amount), parts (rate list or 0). One bill per site (`JOB_ALREADY_BILLED`).
+
 ## 8. Billing
 
 **Rate list, 22 Nov 2026 (T4.10, D-039), owner only:** `GET /rate-items` (active, by name; `?all=true` adds the ones turned off), `POST /rate-items` (`name`, `unitPrice` paise, `gstRate` 0/5/12/18/28), `PATCH /rate-items/:id` (same fields and `active`). `409 RATE_NAME_EXISTS` (`details.rateId`) for a second active item with the same name; `404 RATE_NOT_FOUND`.

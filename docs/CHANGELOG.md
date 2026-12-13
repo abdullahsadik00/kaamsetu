@@ -2,6 +2,11 @@
 
 Meaningful product, documentation, architecture and implementation changes, newest first. Format loosely follows [Keep a Changelog](https://keepachangelog.com/). App releases will get version headings once the first build ships.
 
+## 2026-12-13 — Site diary for multi-day sites (D-047, T7.7)
+
+- Backend: a site = a job plus its follow-up visits. Finish reports keep `stoppedAt` (required on site visits, `STOPPED_AT_NEEDED`), `materials` (qty, unit, price paid) and `checks` (steps done with values). New `GET /jobs/:id/site`, `GET/PUT /checklists/:jobType` (built-in VRF Installation list), offline `job.unit` operation for unit number and indoor/outdoor serials. `my/jobs` and sync carry the site to the team's phones (helpers: no prices). Bill from a job adds up the whole site, priced from the rate list; one bill per site. ACs gain `unitNumber` and `outdoorSerialNumber`; checklists are in the business export.
+- Tests: e2e `site-diary` (8 tests: two visits, stopped-at, material totals, units, checklist edit, bill, helpers read-only, isolation).
+
 ## 2026-11-23 — Production on free tiers (D-046, T6.1)
 
 - The free Render + Supabase server is now **production** (`NODE_ENV=production`), same address. It refuses to start without `SENTRY_DSN`, `SUPPORT_EMAIL` and `SUPPORT_WHATSAPP`; `SUPPORT_WHATSAPP` added to `render.yaml` (set it in the Render dashboard before pushing).

@@ -296,6 +296,14 @@ The technician collects cash or UPI on site (confirmed by Sadik, D-008). UPI goe
 5. Senior technician completes the normal job workflow.
 6. Visit history is updated.
 
+### 8.7 Multi-day site (site diary, D-047)
+
+1. Owner creates an Installation job and gives it to a team.
+2. Senior records unit numbers and serials, ticks checklist steps (with values like test pressure), notes material with the price paid, and on finishing says where the visit stopped. Works offline.
+3. Owner adds a follow-up visit for the next day or team; that team sees where the last one stopped and what is done.
+4. Owner sees one site view adding up every visit and makes one bill for the site from the totals.
+5. Helpers see the site and checklist, never prices, and change nothing.
+
 ## 9. Service categories
 
 Initial categories:

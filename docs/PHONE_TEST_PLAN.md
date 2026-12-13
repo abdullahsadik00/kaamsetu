@@ -79,6 +79,7 @@ Statuses: **Passed**, **Pending** (built, run it), **Failed**, **Blocked**, **No
 | TP-48 | 4 Owner, technician | Free trial days left | T7.1 | Pending | | Needs the new APK (built after 22 Nov evening) |
 | TP-49 | 4 Owner | Owner does field work (solo technician) | T7.4 | Pending | | Needs a new APK (built after 23 Nov) and the backend on staging |
 | TP-52 | Sadik | Alerts reach the phone | T6.1 (D-046) | Pending | | After RUNBOOK §9 setup |
+| TP-53 | 4 Owner, technician | Site diary: two visits on one installation site, then the bill | T7.7 (D-047) | Pending | | Needs the new APK and the backend on the server |
 | TP-51 | 4 Owner, technician | Plan & payment, grace days and view-only | T7.1 (D-045) | Pending | | Needs a new APK, the backend on staging and a test business you can let expire (not the pilot) |
 | TP-50 | 4 Owner | Business type: solo, then crew, then several teams | T7.6 | Pending | | Needs a new APK (built after 23 Nov), the backend on staging and a spare Google account with no business |
 | TP-39b | 4 Owner | Updates from teams, bell, job feed | T4.7 (D-037) | Pending | | |
@@ -645,6 +646,18 @@ Use a test business, never the pilot. On the laptop, `npm run pilot -- extend-tr
 - The other QR shows "This is not a KaamSetu invite code."
 
 Optional with two phones (TP-33): a job given to Team 1 while the senior is offline appears once back online; a job moved to **Team 2** disappears (or shows **Needs attention** "This job was given to another team…" if work was saved on it).
+
+### TP-53 Site diary: two visits on one site (T7.7, D-047)
+1. Owner: **More › Checklists › Installation**: check the VRF steps are there; change one step's words and save.
+2. Owner: new job, type **Installation**, give it to the senior's team, with one AC.
+3. Senior: open the job. The **Site** card shows the checklist (0 done). In **Units & serials** edit the AC: unit no. IDU-01, indoor and outdoor serial. **Add unit** IDU-02 with a serial. Turn on flight mode for this step and the next.
+4. Senior: **Start**, then **Finish work**. Try to save without **Stopped at**: it is refused. Write "Piping done to IDU-02", add material (copper pipe 12.5 m at ₹450, brazing rod 4 pcs at ₹50), tick two steps (fill the pressure-test values), result **Needs another visit**, save. Turn flight mode off; it syncs.
+5. Owner: open the job › **Follow-up**, give it to the team. Owner job page › **Site diary**: one visit, stopped at, material total ₹5,825, units, 2 steps done.
+6. Helper (or senior): open the follow-up job: the **Site** card says where the last team stopped; a helper sees no prices and cannot edit units.
+7. Senior: finish the follow-up with more pipe (5 m at ₹450) and the handover step.
+8. Owner: **Site diary** shows 2 visits and copper pipe 17.5 m; **Make bill from site**: the lines add up both visits; save. Try a bill from the first visit: it opens the existing bill.
+
+**Expected:** nothing typed twice; the next team can tell where to start from the app alone; time the bill (baseline about 2 hours on paper).
 
 ## Later — not built yet, or needs other people
 

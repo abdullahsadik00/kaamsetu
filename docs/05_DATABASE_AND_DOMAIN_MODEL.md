@@ -370,6 +370,13 @@ Do not require signature/OTP until the business validates the need.
 - createdAt
 - updatedAt
 
+### Site diary (D-047)
+
+- `ServiceReport` (as built) also has `stoppedAt` (text), `materials` JSON `[{ name, qty, unit, rate }]` (rate in paise per unit paid) and `checks` JSON `[{ itemId, section, text, values[] }]`.
+- `Equipment` also has `outdoorSerialNumber` and `unitNumber` (number on the site drawing); `serialNumber` is the indoor (or only) serial.
+- `ChecklistTemplate`: `id, organizationId, jobType, items JSON [{ id, section, text }]`, unique per business and job type; no row = built-in list (Installation only).
+- A site is not a table: it is the chain of `ServiceJob.followUpOfJobId`, added up when read.
+
 ### RateItem (D-039)
 - id
 - organizationId

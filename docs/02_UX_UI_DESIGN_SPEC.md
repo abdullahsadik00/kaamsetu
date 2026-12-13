@@ -379,6 +379,12 @@ Create reusable components:
 - InvoiceLineItem.
 - PaymentSummary.
 
+### Site diary screens (D-047)
+
+- Technician job page: **Site** card at the top ("Last team stopped at …", visits, steps done), **Units & serials** with edit / add unit sheets, read-only checklist by section.
+- Finish page on a site visit: required **Stopped at (next team starts here)**, **Material used** rows (name, qty, unit chips, ₹ per unit, total), **Checklist done today** (steps not yet done; one small box per "___").
+- Owner: **Site diary** from the job page (visits timeline, material totals, units, checklist progress, **Make bill from site**); **More › Checklists** editor per job type.
+
 ## 7. Interaction rules
 
 - Ask for confirmation before destructive actions.

@@ -45,7 +45,7 @@ Each local write runs in **one SQLite transaction**: update the local record + i
 |---|---|
 | `id` | Operation UUID; also the **idempotency key** |
 | `entityType`, `entityId` | What is changed |
-| `operation` | e.g. `job.start`, `job.update`, `job.complete`, `attachment.upload` |
+| `operation` | e.g. `job.start`, `job.update`, `job.complete`, `job.unit` (units & serials, D-047), `attachment.upload` |
 | `payload` | JSON body |
 | `baseVersion` | Version of the record the user saw (for conflict checks) |
 | `createdAt` | Phone time |
